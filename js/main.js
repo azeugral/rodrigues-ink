@@ -3,44 +3,73 @@
   var reduz = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- hero: o tempo passa, a arte fica ----------
-     O ponteiro dourado dá uma volta no quadro-relógio e revela a próxima peça;
-     a ficha conta as horas reais de sessão. Varredura de 1,4 s, ciclo de 5 s. */
+     O ponteiro dourado dá uma volta no quadro-relógio e revela a próxima peça com borda suave.
+     Duas camadas fixas (nada é criado ou apagado no meio da troca); a próxima peça só começa
+     a ser revelada depois de decodificada, então nunca aparece fundo preto. Varredura de 2 s,
+     peça parada por 3,8 s; o relógio pausa fora da tela, com a aba escondida, e não acelera na volta. */
   var hero = d.getElementById('inicio');
   var OB = [{"n": "espartano", "p": "Espartano", "e": "Realismo preto e cinza", "h": 10, "s": "numa sessão", "alt": "Elmo de espartano em realismo preto e cinza tatuado no braço"}, {"n": "looney", "p": "Looney Tunes", "e": "Fechamento de perna", "h": 20, "s": "em 4 sessões", "alt": "Perna fechada com personagens dos Looney Tunes em preto e cinza"}, {"n": "dragao", "p": "Dragão", "e": "Preto e cinza com flores", "h": 8, "s": "em 2 sessões", "alt": "Dragão em preto e cinza com flores vermelhas tatuado no quadril"}, {"n": "mariposa", "p": "Mariposa e lótus", "e": "Realismo preto e cinza", "h": 6, "s": "numa sessão", "alt": "Mariposa, flor de lótus e cristais tatuados na perna"}, {"n": "jogo", "p": "Azar no jogo", "e": "Realismo preto e cinza", "h": 5, "s": "numa sessão", "alt": "Cartas, roleta e dados em realismo tatuados no braço"}, {"n": "oriental", "p": "Dragão oriental", "e": "Coxa inteira", "h": 8, "s": "em 3 sessões", "alt": "Dragão oriental tatuado na coxa"}, {"n": "familia", "p": "Família", "e": "Traço fino e sombra", "h": 5, "s": "numa sessão", "alt": "Rosas e a palavra família tatuadas no braço"}];
-  var CICLO = 5000, VARRE = 1400;
+  var VARRE = 2000, PARADA = 3800, BORDA = 34;
   var jan = d.getElementById('rJan'), pont = d.getElementById('rPont');
   var hPeca = d.getElementById('hPeca'), hEst = d.getElementById('hEst'), hHoras = d.getElementById('hHoras'), hSes = d.getElementById('hSes');
   var fPeca = d.getElementById('fPeca'), fTempo = d.getElementById('fTempo');
-  OB.forEach(function (o) { var im = new Image(); im.src = 'img/h/' + o.n + '.webp'; o.src = im.src; });
-  function suave(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function varrer(i, primeira) {
-    var o = OB[i], im;
-    if (primeira) { im = d.getElementById('hImg'); }
-    else {
-      im = d.createElement('img'); im.src = o.src; im.alt = o.alt; im.width = 960; im.height = 1200; im.draggable = false;
-      jan.insertBefore(im, jan.querySelector('.r-marcas'));
-      fPeca.classList.add('troca');
-      setTimeout(function () { hPeca.textContent = o.p; hEst.textContent = o.e; hSes.textContent = o.s; fPeca.classList.remove('troca'); }, 260);
-    }
-    im.classList.add('nova'); im.style.setProperty('--a', '0deg');
+  var base = d.getElementById('hImg');
+  var vem = base.cloneNode(false);
+  vem.removeAttribute('id'); vem.removeAttribute('fetchpriority'); vem.className = 'oculta';
+  base.parentNode.insertBefore(vem, base.nextSibling);
+  var atual = 0, vis = true;
+  function suave(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
+  function pronta(im) { return im.decode ? im.decode().catch(function () {}) : Promise.resolve(); }
+  function carrega(im, o) {
+    im.src = 'img/h/' + o.n + '.webp'; im.alt = o.alt;
+    return im.complete && im.naturalWidth ? pronta(im) : new Promise(function (ok) { im.onload = function () { pronta(im).then(ok); }; im.onerror = ok; });
+  }
+  function textos(o) {
+    fPeca.classList.add('troca');
+    setTimeout(function () {
+      hPeca.textContent = o.p; hEst.textContent = o.e; hSes.textContent = o.s;
+      fPeca.classList.remove('troca');
+    }, 380);
+  }
+  function varrer(o, fim) {
+    vem.className = 'vem'; vem.style.setProperty('--a', -BORDA + 'deg');
     pont.classList.add('anda');
-    var t0 = performance.now();
-    (function passo(t) {
-      var p = Math.min((t - t0) / VARRE, 1), e = suave(p), a = e * 360;
-      im.style.setProperty('--a', a.toFixed(2) + 'deg');
-      pont.style.transform = 'rotate(' + a.toFixed(2) + 'deg)';
-      hHoras.textContent = Math.max(1, Math.round(o.h * e));
+    textos(o);
+    var p = 0, ult = null, h0 = parseInt(hHoras.textContent, 10) || 1;
+    function passo(t) {
+      var dt = ult === null ? 0 : Math.min(t - ult, 34); ult = t;   /* teto por quadro: a aba voltando não pula a animação */
+      p = Math.min(p + dt / VARRE, 1);
+      var e = suave(p), a = -BORDA + e * (360 + BORDA);
+      vem.style.setProperty('--a', a.toFixed(2) + 'deg');
+      vem.style.transform = 'scale(' + (1.045 - .045 * e).toFixed(4) + ')';
+      pont.style.transform = 'rotate(' + (a + BORDA / 2).toFixed(2) + 'deg)';
+      hHoras.textContent = Math.max(1, Math.round(h0 + (o.h - h0) * suave(Math.min(Math.max((p - .2) / .7, 0), 1))));
       if (p < 1) { requestAnimationFrame(passo); return; }
-      im.classList.remove('nova'); im.style.removeProperty('--a');
+      /* a camada revelada vira a base; a antiga fica escondida e já recebe a próxima peça */
+      vem.className = 'ativa'; vem.style.removeProperty('--a'); vem.style.transform = '';
+      base.className = 'oculta';
+      var t = base; base = vem; vem = t;
       pont.classList.remove('anda');
-      [].slice.call(jan.querySelectorAll('img')).forEach(function (v) { if (v !== im) v.remove(); });
-    })(t0);
+      fim();
+    }
+    requestAnimationFrame(passo);
+  }
+  function proxima() {
+    if (!vis || d.hidden) { setTimeout(proxima, 400); return; }
+    var i = (atual + 1) % OB.length, o = OB[i];
+    carrega(vem, o).then(function () {
+      atual = i;
+      varrer(o, function () {
+        carrega(vem, OB[(atual + 1) % OB.length]);   /* pré-decodifica a seguinte durante a parada */
+        setTimeout(proxima, PARADA);
+      });
+    });
   }
   if (!reduz) {
-    var atual = 0, vis = true;
     new IntersectionObserver(function (e) { vis = e[0].isIntersecting; }).observe(jan);
-    setTimeout(function () { varrer(0, true); }, 250);
-    setInterval(function () { if (!vis || d.hidden) return; atual = (atual + 1) % OB.length; varrer(atual); }, CICLO);
+    OB.forEach(function (o) { var im = new Image(); im.src = 'img/h/' + o.n + '.webp'; });
+    carrega(vem, OB[1]);
+    setTimeout(proxima, 2600);
   }
   requestAnimationFrame(function () { setTimeout(function () { hero.classList.add('pronto'); }, 30); });
 
