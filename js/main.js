@@ -26,6 +26,18 @@
   vem.removeAttribute('id'); vem.removeAttribute('fetchpriority'); vem.className = 'oculta';
   base.parentNode.insertBefore(vem, base.nextSibling);
   var atual = 0, vis = true;
+  /* máscara cônica calculada aqui, ponto a ponto (sem calc nem ângulo negativo, igual no Safari e no Chrome):
+     opaco atrás da borda que avança, degradê de BORDA graus à frente, e o início da volta entra suave (k) */
+  function mascara(im, a, k) {
+    var s = [];
+    for (var g = 0; g <= 360; g += 6) {
+      var frente = Math.min(1, Math.max(0, (a + BORDA - g) / BORDA));
+      var inicio = Math.min(1, k + (1 - k) * g / BORDA);
+      s.push('rgba(0,0,0,' + (frente * inicio).toFixed(3) + ') ' + g + 'deg');
+    }
+    var m = 'conic-gradient(from 0deg at 50% 50%,' + s.join(',') + ')';
+    im.style.webkitMaskImage = m; im.style.maskImage = m;
+  }
   function suave(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
   function pronta(im) { return im.decode ? im.decode().catch(function () {}) : Promise.resolve(); }
   function carrega(im, o) {
@@ -40,7 +52,7 @@
     }, 380);
   }
   function varrer(o, fim) {
-    vem.className = 'vem'; vem.style.setProperty('--a', -BORDA + 'deg'); vem.style.setProperty('--k', '0');
+    mascara(vem, -BORDA, 0); vem.className = 'vem';
     luz.classList.add('anda');
     textos(o);
     var p = 0, ult = null, h0 = parseInt(hHoras.textContent, 10) || 1;
@@ -48,8 +60,7 @@
       var dt = ult === null ? 0 : Math.min(t - ult, 34); ult = t;   /* teto por quadro: a aba voltando não pula a animação */
       p = Math.min(p + dt / VARRE, 1);
       var e = suave(p), a = -BORDA + e * (360 + BORDA);
-      vem.style.setProperty('--a', a.toFixed(2) + 'deg');
-      vem.style.setProperty('--k', Math.min(1, Math.max(0, (a - 300) / 60)).toFixed(3));   /* o começo da volta também entra em degradê, sem linha dura às 12 h */
+      mascara(vem, a, Math.min(1, Math.max(0, (a - 300) / 60)));
       vem.style.transform = 'scale(' + (1.045 - .045 * e).toFixed(4) + ')';
       var ap = Math.max(0, a + BORDA / 2), xy = naMoldura(ap);
       luz.style.translate = xy[0].toFixed(1) + 'px ' + xy[1].toFixed(1) + 'px';
@@ -57,7 +68,7 @@
       hHoras.textContent = Math.max(1, Math.round(h0 + (o.h - h0) * suave(Math.min(Math.max((p - .2) / .7, 0), 1))));
       if (p < 1) { requestAnimationFrame(passo); return; }
       /* a camada revelada vira a base; a antiga fica escondida e já recebe a próxima peça */
-      vem.className = 'ativa'; vem.style.removeProperty('--a'); vem.style.removeProperty('--k'); vem.style.transform = '';
+      vem.className = 'ativa'; vem.style.webkitMaskImage = ''; vem.style.maskImage = ''; vem.style.transform = '';
       base.className = 'oculta';
       var t = base; base = vem; vem = t;
       luz.classList.remove('anda');
