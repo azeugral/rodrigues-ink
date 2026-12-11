@@ -3,14 +3,22 @@
   var reduz = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- hero: o tempo passa, a arte fica ----------
-     O ponteiro dourado dá uma volta no quadro-relógio e revela a próxima peça com borda suave.
+     Uma luz dourada corre pela moldura do quadro-relógio (por fora da peça), acende as marcas e revela a próxima peça com borda suave.
      Duas camadas fixas (nada é criado ou apagado no meio da troca); a próxima peça só começa
      a ser revelada depois de decodificada, então nunca aparece fundo preto. Varredura de 2 s,
      peça parada por 3,8 s; o relógio pausa fora da tela, com a aba escondida, e não acelera na volta. */
   var hero = d.getElementById('inicio');
   var OB = [{"n": "espartano", "p": "Espartano", "e": "Realismo preto e cinza", "h": 10, "s": "numa sessão", "alt": "Elmo de espartano em realismo preto e cinza tatuado no braço"}, {"n": "looney", "p": "Looney Tunes", "e": "Fechamento de perna", "h": 20, "s": "em 4 sessões", "alt": "Perna fechada com personagens dos Looney Tunes em preto e cinza"}, {"n": "dragao", "p": "Dragão", "e": "Preto e cinza com flores", "h": 8, "s": "em 2 sessões", "alt": "Dragão em preto e cinza com flores vermelhas tatuado no quadril"}, {"n": "mariposa", "p": "Mariposa e lótus", "e": "Realismo preto e cinza", "h": 6, "s": "numa sessão", "alt": "Mariposa, flor de lótus e cristais tatuados na perna"}, {"n": "jogo", "p": "Azar no jogo", "e": "Realismo preto e cinza", "h": 5, "s": "numa sessão", "alt": "Cartas, roleta e dados em realismo tatuados no braço"}, {"n": "oriental", "p": "Dragão oriental", "e": "Coxa inteira", "h": 8, "s": "em 3 sessões", "alt": "Dragão oriental tatuado na coxa"}, {"n": "familia", "p": "Família", "e": "Traço fino e sombra", "h": 5, "s": "numa sessão", "alt": "Rosas e a palavra família tatuadas no braço"}];
   var VARRE = 2000, PARADA = 3800, BORDA = 34;
-  var jan = d.getElementById('rJan'), pont = d.getElementById('rPont');
+  var jan = d.getElementById('rJan'), luz = d.getElementById('rLuz'), rel = jan.parentNode;
+  var marcas = [].slice.call(jan.querySelectorAll('.r-marcas line'));
+  /* ponto da moldura no ângulo a (0° = 12 h, sentido horário), no meio da faixa entre a peça e a borda */
+  function naMoldura(a) {
+    var r = a * Math.PI / 180, dx = Math.sin(r), dy = -Math.cos(r);
+    var pad = jan.offsetLeft, w = jan.offsetWidth / 2 + pad / 2, h = jan.offsetHeight / 2 + pad / 2;
+    var t = Math.min(dx ? w / Math.abs(dx) : 1e9, dy ? h / Math.abs(dy) : 1e9);
+    return [rel.clientWidth / 2 + dx * t, rel.clientHeight / 2 + dy * t];
+  }
   var hPeca = d.getElementById('hPeca'), hEst = d.getElementById('hEst'), hHoras = d.getElementById('hHoras'), hSes = d.getElementById('hSes');
   var fPeca = d.getElementById('fPeca'), fTempo = d.getElementById('fTempo');
   var base = d.getElementById('hImg');
@@ -32,8 +40,8 @@
     }, 380);
   }
   function varrer(o, fim) {
-    vem.className = 'vem'; vem.style.setProperty('--a', -BORDA + 'deg');
-    pont.classList.add('anda');
+    vem.className = 'vem'; vem.style.setProperty('--a', -BORDA + 'deg'); vem.style.setProperty('--k', '0');
+    luz.classList.add('anda');
     textos(o);
     var p = 0, ult = null, h0 = parseInt(hHoras.textContent, 10) || 1;
     function passo(t) {
@@ -41,15 +49,19 @@
       p = Math.min(p + dt / VARRE, 1);
       var e = suave(p), a = -BORDA + e * (360 + BORDA);
       vem.style.setProperty('--a', a.toFixed(2) + 'deg');
+      vem.style.setProperty('--k', Math.min(1, Math.max(0, (a - 300) / 60)).toFixed(3));   /* o começo da volta também entra em degradê, sem linha dura às 12 h */
       vem.style.transform = 'scale(' + (1.045 - .045 * e).toFixed(4) + ')';
-      pont.style.transform = 'rotate(' + (a + BORDA / 2).toFixed(2) + 'deg)';
+      var ap = Math.max(0, a + BORDA / 2), xy = naMoldura(ap);
+      luz.style.translate = xy[0].toFixed(1) + 'px ' + xy[1].toFixed(1) + 'px';
+      for (var k = 0; k < 60; k++) marcas[k].classList.toggle('aceso', k * 6 <= ap);
       hHoras.textContent = Math.max(1, Math.round(h0 + (o.h - h0) * suave(Math.min(Math.max((p - .2) / .7, 0), 1))));
       if (p < 1) { requestAnimationFrame(passo); return; }
       /* a camada revelada vira a base; a antiga fica escondida e já recebe a próxima peça */
-      vem.className = 'ativa'; vem.style.removeProperty('--a'); vem.style.transform = '';
+      vem.className = 'ativa'; vem.style.removeProperty('--a'); vem.style.removeProperty('--k'); vem.style.transform = '';
       base.className = 'oculta';
       var t = base; base = vem; vem = t;
-      pont.classList.remove('anda');
+      luz.classList.remove('anda');
+      marcas.forEach(function (m) { m.classList.remove('aceso'); });   /* apagam devagar pela transição */
       fim();
     }
     requestAnimationFrame(passo);
